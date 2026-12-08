@@ -1,46 +1,21 @@
-# ==================================
-# DATASETS
-# ==================================
+# =================================================================
+# NYC-Mobility-Analytics - Git Ignore Rules
+# =================================================================
 
-# Original and processed datasets
+# Local data & DuckDB database files
 data/
-
-
-# ==================================
-# DUCKDB
-# ==================================
-
-# DuckDB database files
 *.duckdb
 *.duckdb.wal
-
-# DuckDB temporary and infrastructure files
-memory
-**/memory
-.tmp/
+*.parquet
 *.tmp
-*.db.tmp
 
+# Execution logs
+logs/*
+!logs/.gitkeep
+*.log
 
-# ==================================
-# IDE AND EDITORS
-# ==================================
-
-.vscode/
-.idea/
-
-
-# ==================================
-# OPERATING SYSTEM FILES
-# ==================================
-
+# OS & Editor artifacts
 .DS_Store
 Thumbs.db
-Desktop.ini
-
-
-# ==================================
-# LOG FILES
-# ==================================
-
-*.log
+.vscode/
+.idea/
