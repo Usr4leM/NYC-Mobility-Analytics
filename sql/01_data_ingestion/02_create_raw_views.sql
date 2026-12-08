@@ -1,8 +1,9 @@
 /*
 =================================================================
  PROJECT: NYC-Mobility-Analytics
- PHASE: 01 - DATA INGESTION
- SCRIPT: 02_create_raw_views.sql
+ PHASE:   01 - DATA INGESTION
+ SCRIPT:  02_create_raw_views.sql
+ ENGINE:  DuckDB
 
  DESCRIPTION:
  Creates logical views over the original Parquet datasets.
@@ -10,61 +11,39 @@
  raw data without physically duplicating the source records.
 
  EXECUTION:
- Run from the project root:
-
- .read sql/01_data_ingestion/02_create_raw_views.sql
-
- RUNTIME CONFIGURATION:
- .bail on  -> Stop execution on SQL errors.
- .timer on -> Measure query execution time.
- .echo on  -> Display executed commands.
+ ./run.sh sql/01_data_ingestion/02_create_raw_views.sql
 =================================================================
 */
 
--- ==============================================================
--- RUNTIME ENVIRONMENT CONFIGURATION
--- ==============================================================
-
-.bail on
-.timer on
-.echo on
-
 -- =========================================================
--- RAW LAYER - VIEW CREATION
+-- 1. RAW LAYER - VIEW CREATION
 -- =========================================================
 
--- Yellow Taxi
+-- 1.1 Yellow Taxi
 CREATE OR REPLACE VIEW yellow_taxi_raw AS
 SELECT *
-FROM read_parquet(
-    'data/raw/yellow_taxi/*.parquet'
-);
+FROM read_parquet('data/raw/yellow_taxi/*.parquet');
 
--- Green Taxi
+-- 1.2 Green Taxi
 CREATE OR REPLACE VIEW green_taxi_raw AS
 SELECT *
-FROM read_parquet(
-    'data/raw/green_taxi/*.parquet'
-);
+FROM read_parquet('data/raw/green_taxi/*.parquet');
 
--- For-Hire Vehicle (FHV)
+-- 1.3 For-Hire Vehicle (FHV)
 CREATE OR REPLACE VIEW for_hire_vehicle_raw AS
 SELECT *
-FROM read_parquet(
-    'data/raw/for_hire_vehicle/*.parquet'
-);
+FROM read_parquet('data/raw/for_hire_vehicle/*.parquet');
 
--- High-Volume For-Hire Vehicle (HVFHV)
+-- 1.4 High-Volume For-Hire Vehicle (HVFHV)
 CREATE OR REPLACE VIEW high_volume_for_hire_vehicle_raw AS
 SELECT *
-FROM read_parquet(
-    'data/raw/high_volume_for_hire_vehicle/*.parquet'
-);
+FROM read_parquet('data/raw/high_volume_for_hire_vehicle/*.parquet');
 
 -- =========================================================
--- RAW LAYER - VIEW VALIDATION
+-- 2. RAW LAYER - VIEW VALIDATION
 -- =========================================================
 
+-- 2.1 Verify view registration in metadata catalog
 SELECT
     table_name,
     table_type
@@ -77,13 +56,7 @@ WHERE table_name IN (
 )
 ORDER BY table_name;
 
-SELECT 'Data Ingestion Completed Successfully' AS ingestion_status,
-        current_timestamp AS completion_time;
-
--- =========================================================
--- RUNTIME ENVIRONMENT CLEANUP
--- =========================================================
-
-.echo off
-.timer off
-.bail off
+-- 2.2 Execution status log
+SELECT
+    'Data Ingestion Completed Successfully' AS ingestion_status,
+    CURRENT_TIMESTAMP AS completion_time;
