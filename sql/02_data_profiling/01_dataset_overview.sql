@@ -1,71 +1,54 @@
 /*
 =================================================================
  PROJECT: NYC-Mobility-Analytics
- PHASE: 02 - DATA PROFILING
- SCRIPT: 01_dataset_overview.sql
+ PHASE:   02 - DATA PROFILING
+ SCRIPT:  01_dataset_overview.sql
+ ENGINE:  DuckDB
 
  DESCRIPTION:
- Analyzes the total number of records available in each
- raw dataset.
+ Analyzes the total number of records and relative volume
+ distribution across each raw dataset.
 
  EXECUTION:
- Run from the project root:
-
- .read sql/02_data_profiling/01_dataset_overview.sql
-
- RUNTIME CONFIGURATION:
- .bail on  -> Stop execution on SQL errors.
- .timer on -> Measure query execution time.
- .echo on  -> Display executed commands.
+ ./run.sh sql/02_data_profiling/01_dataset_overview.sql
 =================================================================
 */
 
--- ==============================================================
--- RUNTIME ENVIRONMENT CONFIGURATION
--- ==============================================================
-
-.bail on
-.timer on
-.echo on
-
 -- =========================================================
--- DATASET RECORD COUNT
+-- 1. DATASET RECORD COUNT & VOLUME DISTRIBUTION
 -- =========================================================
 
--- Yellow Taxi
-SELECT 
-    'Yellow Taxi' AS dataset,
-    COUNT(*) AS total_records
-FROM yellow_taxi_raw
+-- 1.1 Row count comparison across raw views
+WITH dataset_counts AS (
+    SELECT
+        'Yellow Taxi' AS dataset,
+        COUNT(*) AS total_records
+    FROM yellow_taxi_raw
 
-UNION ALL
+    UNION ALL
 
--- Green Taxi
-SELECT 
-    'Green Taxi' AS dataset,
-    COUNT(*) AS total_records
-FROM green_taxi_raw
+    SELECT
+        'Green Taxi' AS dataset,
+        COUNT(*) AS total_records
+    FROM green_taxi_raw
 
-UNION ALL
+    UNION ALL
 
--- For-Hire Vehicle (FHV)
+    SELECT
+        'For-Hire Vehicle' AS dataset,
+        COUNT(*) AS total_records
+    FROM for_hire_vehicle_raw
+
+    UNION ALL
+
+    SELECT
+        'High-Volume For-Hire Vehicle' AS dataset,
+        COUNT(*) AS total_records
+    FROM high_volume_for_hire_vehicle_raw
+)
 SELECT
-    'For-Hire Vehicle' AS dataset,
-    COUNT(*) AS total_records
-FROM for_hire_vehicle_raw
-
-UNION ALL
-
--- High-Volume For-Hire Vehicle (HVFHV)
-SELECT
-    'High-Volume For-Hire Vehicle' AS dataset,
-    COUNT(*) AS total_records
-FROM high_volume_for_hire_vehicle_raw;
-
--- =========================================================
--- RUNTIME ENVIRONMENT CLEANUP
--- =========================================================
-
-.echo off
-.timer off
-.bail off
+    dataset,
+    total_records,
+    ROUND(total_records * 100.0 / SUM(total_records) OVER (), 2) AS pct_of_total
+FROM dataset_counts
+ORDER BY total_records DESC;

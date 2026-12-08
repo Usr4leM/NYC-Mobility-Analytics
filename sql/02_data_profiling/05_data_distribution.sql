@@ -1,49 +1,36 @@
 /*
 =================================================================
  PROJECT: NYC-Mobility-Analytics
- PHASE: 02 - DATA PROFILING
- SCRIPT: 05_data_distribution.sql
+ PHASE:   02 - DATA PROFILING
+ SCRIPT:  05_data_distribution.sql
+ ENGINE:  DuckDB
 
  DESCRIPTION:
- Generates comprehensive statistical and frequency distributions across all
- raw NYC TLC mobility datasets (Yellow Taxi, Green Taxi, FHV, and HVFHV).
+ Generates comprehensive statistical and frequency distributions across
+ all raw NYC TLC mobility datasets (Yellow Taxi, Green Taxi, FHV, HVFHV).
 
- - Frequency-Based Attributes: Top-10 frequency rankings with explicit SQL NULL
-   preservation and long-tail aggregation ('Other (Long Tail)').
+ - Frequency-Based Attributes: Top-10 frequency rankings with explicit SQL
+   NULL preservation and long-tail aggregation ('Other (Long Tail)').
 
- - Numerical: Summary statistics (min, max, mean, median, stddev, quartiles/percentiles)
-   and data quality indicators (zero and negative value counts).
+ - Numerical: Summary statistics (min, max, mean, median, stddev,
+   quartiles/percentiles) and data quality indicators (zero/negative counts).
 
- - Temporal: Coverage boundaries (min, p01, median, p99, max) alongside daily
-   and hourly volume distributions.
+ - Temporal: Coverage boundaries (min, p01, median, p99, max) alongside
+   daily and hourly volume distributions.
 
  EXECUTION:
- Run from the project root:
-
- .read sql/02_data_profiling/05_data_distribution.sql
-
- RUNTIME CONFIGURATION:
- .bail on  -> Stop execution on SQL errors.
- .timer on -> Measure query execution time.
- .echo on  -> Display executed commands.
+ ./run.sh sql/02_data_profiling/05_data_distribution.sql
 =================================================================
 */
 
--- ==============================================================
--- RUNTIME ENVIRONMENT CONFIGURATION
--- ==============================================================
-
-.bail on
-.timer on
-.echo on
-
 -- =========================================================
--- FREQUENCY DISTRIBUTION
+-- 1. FREQUENCY DISTRIBUTION
 -- =========================================================
 
+-- 1.1 Top-10 value rankings with explicit NULL and long-tail grouping
 WITH base_prep AS (
-    -- Standardize data types to VARCHAR and unpivot each dataset independently using INCLUDE NULLS
-    -- to avoid schema mismatches and preserve genuine SQL NULLs
+    -- Standardize data types to VARCHAR and unpivot each dataset independently
+    -- using INCLUDE NULLS to avoid schema mismatches and preserve SQL NULLs
 
     -- Yellow Taxi
     FROM (
@@ -57,7 +44,8 @@ WITH base_prep AS (
             CAST(passenger_count AS VARCHAR) AS passenger_count,
             CAST(PULocationID AS VARCHAR) AS PULocationID,
             CAST(DOLocationID AS VARCHAR) AS DOLocationID,
-            -- Enforce two decimal places via DECIMAL before string conversion to preserve trailing zeros
+
+            -- Enforce two decimal places before string conversion to preserve trailing zeros
             CAST(CAST(extra AS DECIMAL(10, 2)) AS VARCHAR) AS extra,
             CAST(CAST(mta_tax AS DECIMAL(10, 2)) AS VARCHAR) AS mta_tax,
             CAST(CAST(improvement_surcharge AS DECIMAL(10, 2)) AS VARCHAR) AS improvement_surcharge,
@@ -145,7 +133,7 @@ frequency_counts AS (
         column_value,
         COUNT(*) AS record_count
     FROM base_prep
-    GROUP BY 
+    GROUP BY
         dataset,
         column_name,
         column_value
@@ -158,43 +146,40 @@ ranked_counts AS (
         column_value,
         record_count,
         ROW_NUMBER() OVER (
-            PARTITION BY dataset, column_name 
+            PARTITION BY dataset, column_name
             ORDER BY record_count DESC, column_value NULLS LAST
         ) AS rn
     FROM frequency_counts
 ),
 collapsed_counts AS (
-    -- Keep Top 10 values and always preserve SQL NULLs explicitly, regardless of their rank.
-    -- Convention: 'Other (Long Tail)' is used as a sentinel label to group remaining values,
-    -- assuming structured domain values will not collide with this string.
+    -- Keep Top 10 values and always preserve SQL NULLs explicitly, regardless of rank
     SELECT
         dataset,
         column_name,
-        CASE 
-            WHEN rn <= 10 OR column_value IS NULL THEN column_value 
-            ELSE 'Other (Long Tail)' 
+        CASE
+            WHEN rn <= 10 OR column_value IS NULL THEN column_value
+            ELSE 'Other (Long Tail)'
         END AS column_value,
         SUM(record_count) AS record_count,
-        CASE 
-            WHEN rn <= 10 THEN rn 
-            WHEN column_value IS NULL THEN 11 
-            ELSE 12 
+        CASE
+            WHEN rn <= 10 THEN rn
+            WHEN column_value IS NULL THEN 11
+            ELSE 12
         END AS sort_order
     FROM ranked_counts
-    GROUP BY 
+    GROUP BY
         dataset,
         column_name,
-        CASE 
-            WHEN rn <= 10 OR column_value IS NULL THEN column_value 
-            ELSE 'Other (Long Tail)' 
+        CASE
+            WHEN rn <= 10 OR column_value IS NULL THEN column_value
+            ELSE 'Other (Long Tail)'
         END,
-        CASE 
-            WHEN rn <= 10 THEN rn 
-            WHEN column_value IS NULL THEN 11 
-            ELSE 12 
+        CASE
+            WHEN rn <= 10 THEN rn
+            WHEN column_value IS NULL THEN 11
+            ELSE 12
         END
 )
--- Calculate percentages after collapsing long-tail values to preserve the correct distribution.
 SELECT
     dataset,
     column_name,
@@ -212,11 +197,11 @@ ORDER BY
     sort_order;
 
 -- =========================================================
--- NUMERICAL DISTRIBUTION
+-- 2. NUMERICAL DISTRIBUTION
 -- =========================================================
 
+-- 2.1 Summary statistics, dispersion percentiles, and zero/negative checks
 WITH base_prep AS (
-
     -- Yellow Taxi
     FROM (
         SELECT
@@ -269,31 +254,23 @@ WITH base_prep AS (
         column_value FOR column_name IN (COLUMNS(* EXCLUDE (dataset)))
     )
 )
-
--- Compute descriptive statistics, dispersion percentiles, and potential data quality indicators (zero and negative counts) per numerical attribute.
 SELECT
     dataset,
     column_name,
-
     COUNT(*) AS total_records,
     COUNT(column_value) AS non_null_count,
     COUNT(*) - COUNT(column_value) AS null_count,
-
     ROUND(MIN(column_value), 2) AS min_value,
     ROUND(MAX(column_value), 2) AS max_value,
     ROUND(AVG(column_value), 2) AS average,
     ROUND(MEDIAN(column_value), 2) AS median,
     ROUND(STDDEV_SAMP(column_value), 2) AS standard_deviation,
-
     ROUND(QUANTILE_CONT(column_value, 0.25), 2) AS percentile_25,
     ROUND(QUANTILE_CONT(column_value, 0.75), 2) AS percentile_75,
     ROUND(QUANTILE_CONT(column_value, 0.90), 2) AS percentile_90,
     ROUND(QUANTILE_CONT(column_value, 0.95), 2) AS percentile_95,
-
-    -- Potential data quality indicators
     COUNT(*) FILTER (WHERE column_value = 0) AS zero_count,
     COUNT(*) FILTER (WHERE column_value < 0) AS negative_count
-
 FROM base_prep
 GROUP BY
     dataset,
@@ -303,12 +280,11 @@ ORDER BY
     column_name;
 
 -- =========================================================
--- TEMPORAL DISTRIBUTION
+-- 3. TEMPORAL DISTRIBUTION
 -- =========================================================
 
--- Temporal Coverage
+-- 3.1 Single-pass coverage percentiles, daily counts, and hourly counts
 WITH base_prep AS (
-
     -- Yellow Taxi
     FROM (
         SELECT
@@ -318,9 +294,7 @@ WITH base_prep AS (
         FROM main.yellow_taxi_raw
     )
     UNPIVOT INCLUDE NULLS (
-        timestamp_value FOR column_name IN (
-            COLUMNS(* EXCLUDE (dataset))
-        )
+        timestamp_value FOR column_name IN (COLUMNS(* EXCLUDE (dataset)))
     )
 
     UNION ALL
@@ -334,9 +308,7 @@ WITH base_prep AS (
         FROM main.green_taxi_raw
     )
     UNPIVOT INCLUDE NULLS (
-        timestamp_value FOR column_name IN (
-            COLUMNS(* EXCLUDE (dataset))
-        )
+        timestamp_value FOR column_name IN (COLUMNS(* EXCLUDE (dataset)))
     )
 
     UNION ALL
@@ -350,9 +322,7 @@ WITH base_prep AS (
         FROM main.for_hire_vehicle_raw
     )
     UNPIVOT INCLUDE NULLS (
-        timestamp_value FOR column_name IN (
-            COLUMNS(* EXCLUDE (dataset))
-        )
+        timestamp_value FOR column_name IN (COLUMNS(* EXCLUDE (dataset)))
     )
 
     UNION ALL
@@ -368,212 +338,55 @@ WITH base_prep AS (
         FROM main.high_volume_for_hire_vehicle_raw
     )
     UNPIVOT INCLUDE NULLS (
-        timestamp_value FOR column_name IN (
-            COLUMNS(* EXCLUDE (dataset))
-        )
+        timestamp_value FOR column_name IN (COLUMNS(* EXCLUDE (dataset)))
     )
 )
-
--- Evaluate timestamp completeness and boundary percentiles (min, p01, median, p99, max) to detect out-of-range dates.
 SELECT
     dataset,
     column_name,
-
+    CASE
+        WHEN GROUPING(CAST(timestamp_value AS DATE)) = 0 THEN 'Daily'
+        WHEN GROUPING(EXTRACT(HOUR FROM timestamp_value)) = 0 THEN 'Hourly'
+        ELSE 'Coverage'
+    END AS analysis_level,
+    CAST(timestamp_value AS DATE) AS date_value,
+    EXTRACT(HOUR FROM timestamp_value) AS hour_of_day,
     COUNT(*) AS total_records,
     COUNT(timestamp_value) AS non_null_count,
     COUNT(*) - COUNT(timestamp_value) AS null_count,
-
     MIN(timestamp_value) AS min_datetime,
-    QUANTILE_CONT(timestamp_value, 0.01) AS p01_datetime,
-    MEDIAN(timestamp_value) AS median_datetime,
-    QUANTILE_CONT(timestamp_value, 0.99) AS p99_datetime,
+    CASE
+        WHEN GROUPING(CAST(timestamp_value AS DATE)) = 1
+            AND GROUPING(EXTRACT(HOUR FROM timestamp_value)) = 1
+        THEN QUANTILE_CONT(timestamp_value, 0.01)
+    END AS p01_datetime,
+    CASE
+        WHEN GROUPING(CAST(timestamp_value AS DATE)) = 1
+            AND GROUPING(EXTRACT(HOUR FROM timestamp_value)) = 1
+        THEN MEDIAN(timestamp_value)
+    END AS median_datetime,
+    CASE
+        WHEN GROUPING(CAST(timestamp_value AS DATE)) = 1
+            AND GROUPING(EXTRACT(HOUR FROM timestamp_value)) = 1
+        THEN QUANTILE_CONT(timestamp_value, 0.99)
+    END AS p99_datetime,
     MAX(timestamp_value) AS max_datetime
-
 FROM base_prep
-GROUP BY
-    dataset,
-    column_name
-ORDER BY
-    dataset,
-    column_name;
-
--- Daily Distribution
-WITH base_prep AS (
-
-    -- Yellow Taxi
-    FROM (
-        SELECT
-            'Yellow Taxi' AS dataset,
-            CAST(tpep_pickup_datetime AS TIMESTAMP) AS tpep_pickup_datetime,
-            CAST(tpep_dropoff_datetime AS TIMESTAMP) AS tpep_dropoff_datetime
-        FROM main.yellow_taxi_raw
-    )
-    UNPIVOT INCLUDE NULLS (
-        timestamp_value FOR column_name IN (
-            COLUMNS(* EXCLUDE (dataset))
-        )
-    )
-
-    UNION ALL
-
-    -- Green Taxi
-    FROM (
-        SELECT
-            'Green Taxi' AS dataset,
-            CAST(lpep_pickup_datetime AS TIMESTAMP) AS lpep_pickup_datetime,
-            CAST(lpep_dropoff_datetime AS TIMESTAMP) AS lpep_dropoff_datetime
-        FROM main.green_taxi_raw
-    )
-    UNPIVOT INCLUDE NULLS (
-        timestamp_value FOR column_name IN (
-            COLUMNS(* EXCLUDE (dataset))
-        )
-    )
-
-    UNION ALL
-
-    -- For-Hire Vehicle (FHV)
-    FROM (
-        SELECT
-            'For-Hire Vehicle' AS dataset,
-            CAST(pickup_datetime AS TIMESTAMP) AS pickup_datetime,
-            CAST(dropOff_datetime AS TIMESTAMP) AS dropOff_datetime
-        FROM main.for_hire_vehicle_raw
-    )
-    UNPIVOT INCLUDE NULLS (
-        timestamp_value FOR column_name IN (
-            COLUMNS(* EXCLUDE (dataset))
-        )
-    )
-
-    UNION ALL
-
-    -- High-Volume For-Hire Vehicle (HVFHV)
-    FROM (
-        SELECT
-            'High-Volume For-Hire Vehicle' AS dataset,
-            CAST(request_datetime AS TIMESTAMP) AS request_datetime,
-            CAST(on_scene_datetime AS TIMESTAMP) AS on_scene_datetime,
-            CAST(pickup_datetime AS TIMESTAMP) AS pickup_datetime,
-            CAST(dropoff_datetime AS TIMESTAMP) AS dropoff_datetime
-        FROM main.high_volume_for_hire_vehicle_raw
-    )
-    UNPIVOT INCLUDE NULLS (
-        timestamp_value FOR column_name IN (
-            COLUMNS(* EXCLUDE (dataset))
-        )
-    )
+GROUP BY GROUPING SETS (
+    (dataset, column_name),
+    (dataset, column_name, CAST(timestamp_value AS DATE)),
+    (dataset, column_name, EXTRACT(HOUR FROM timestamp_value))
 )
-
--- Aggregate valid timestamps by calendar date to profile daily record volumes and identify dates represented in the data.
-SELECT
-    dataset,
-    column_name,
-    CAST(timestamp_value AS DATE) AS date_value,
-    COUNT(*) AS record_count
-
-FROM base_prep
-WHERE timestamp_value IS NOT NULL
-
-GROUP BY
-    dataset,
-    column_name,
-    CAST(timestamp_value AS DATE)
-
+HAVING (GROUPING(CAST(timestamp_value AS DATE)) = 1 AND GROUPING(EXTRACT(HOUR FROM timestamp_value)) = 1)
+    OR (GROUPING(CAST(timestamp_value AS DATE)) = 0 AND CAST(timestamp_value AS DATE) IS NOT NULL)
+    OR (GROUPING(EXTRACT(HOUR FROM timestamp_value)) = 0 AND EXTRACT(HOUR FROM timestamp_value) IS NOT NULL)
 ORDER BY
     dataset,
     column_name,
-    date_value;
-
--- Hourly Distribution
-WITH base_prep AS (
-
-    -- Yellow Taxi
-    FROM (
-        SELECT
-            'Yellow Taxi' AS dataset,
-            CAST(tpep_pickup_datetime AS TIMESTAMP) AS tpep_pickup_datetime,
-            CAST(tpep_dropoff_datetime AS TIMESTAMP) AS tpep_dropoff_datetime
-        FROM main.yellow_taxi_raw
-    )
-    UNPIVOT INCLUDE NULLS (
-        timestamp_value FOR column_name IN (
-            COLUMNS(* EXCLUDE (dataset))
-        )
-    )
-
-    UNION ALL
-
-    -- Green Taxi
-    FROM (
-        SELECT
-            'Green Taxi' AS dataset,
-            CAST(lpep_pickup_datetime AS TIMESTAMP) AS lpep_pickup_datetime,
-            CAST(lpep_dropoff_datetime AS TIMESTAMP) AS lpep_dropoff_datetime
-        FROM main.green_taxi_raw
-    )
-    UNPIVOT INCLUDE NULLS (
-        timestamp_value FOR column_name IN (
-            COLUMNS(* EXCLUDE (dataset))
-        )
-    )
-
-    UNION ALL
-
-    -- For-Hire Vehicle (FHV)
-    FROM (
-        SELECT
-            'For-Hire Vehicle' AS dataset,
-            CAST(pickup_datetime AS TIMESTAMP) AS pickup_datetime,
-            CAST(dropOff_datetime AS TIMESTAMP) AS dropOff_datetime
-        FROM main.for_hire_vehicle_raw
-    )
-    UNPIVOT INCLUDE NULLS (
-        timestamp_value FOR column_name IN (
-            COLUMNS(* EXCLUDE (dataset))
-        )
-    )
-
-    UNION ALL
-
-    -- High-Volume For-Hire Vehicle (HVFHV)
-    FROM (
-        SELECT
-            'High-Volume For-Hire Vehicle' AS dataset,
-            CAST(request_datetime AS TIMESTAMP) AS request_datetime,
-            CAST(on_scene_datetime AS TIMESTAMP) AS on_scene_datetime,
-            CAST(pickup_datetime AS TIMESTAMP) AS pickup_datetime,
-            CAST(dropoff_datetime AS TIMESTAMP) AS dropoff_datetime
-        FROM main.high_volume_for_hire_vehicle_raw
-    )
-    UNPIVOT INCLUDE NULLS (
-        timestamp_value FOR column_name IN (
-            COLUMNS(* EXCLUDE (dataset))
-        )
-    )
-)
-
--- Extract hour-of-day frequencies from valid timestamps to profile diurnal mobility patterns.
-SELECT
-    dataset,
-    column_name,
-    EXTRACT(HOUR FROM timestamp_value) AS hour_of_day,
-    COUNT(*) AS record_count
-FROM base_prep
-WHERE timestamp_value IS NOT NULL
-GROUP BY
-    dataset,
-    column_name,
-    EXTRACT(HOUR FROM timestamp_value)
-ORDER BY
-    dataset,
-    column_name,
+    CASE analysis_level
+        WHEN 'Coverage' THEN 1
+        WHEN 'Daily' THEN 2
+        WHEN 'Hourly' THEN 3
+    END,
+    date_value,
     hour_of_day;
-
--- =========================================================
--- RUNTIME ENVIRONMENT CLEANUP
--- =========================================================
-
-.echo off
-.timer off
-.bail off

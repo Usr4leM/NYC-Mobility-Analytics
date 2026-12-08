@@ -1,8 +1,9 @@
 /*
 =================================================================
  PROJECT: NYC-Mobility-Analytics
- PHASE: 02 - DATA PROFILING
- SCRIPT: 04_distinct_values.sql
+ PHASE:   02 - DATA PROFILING
+ SCRIPT:  04_distinct_values.sql
+ ENGINE:  DuckDB
 
  DESCRIPTION:
  Analyzes the cardinality of each column across raw datasets,
@@ -10,128 +11,106 @@
  to the total number of records.
 
  EXECUTION:
- Run from the project root:
-
- .read sql/02_data_profiling/04_distinct_values.sql
-
- RUNTIME CONFIGURATION:
- .bail on  -> Stop execution on SQL errors.
- .timer on -> Measure query execution time.
- .echo on  -> Display executed commands.
+ ./run.sh sql/02_data_profiling/04_distinct_values.sql
 =================================================================
 */
 
--- ==============================================================
--- RUNTIME ENVIRONMENT CONFIGURATION
--- ==============================================================
-
-.bail on
-.timer on
-.echo on
-
 -- =========================================================
--- MULTI-DATASET DISTINCT VALUES ANALYSIS (CARDINALITY)
+-- 1. MULTI-DATASET DISTINCT VALUES ANALYSIS (CARDINALITY)
 -- =========================================================
 
--- Yellow Taxi
+-- 1.1 Yellow Taxi
 WITH distinct_counts AS (
-    SELECT 
+    SELECT
         COUNT(*) AS total_records,
-        -- Automatically counts distinct non-NULL values for each column
         COUNT(DISTINCT COLUMNS(*))
     FROM main.yellow_taxi_raw
-)
-SELECT 
-    column_name,
-    distinct_count,
-    total_records,
-    -- Calculates the percentage of distinct values per column
-    ROUND((distinct_count * 100.0) / total_records, 2) AS distinct_percentage
-FROM (
-    -- Converts columnar aggregation results into rows
+),
+unpivoted_distincts AS (
     UNPIVOT distinct_counts
     ON COLUMNS(* EXCLUDE (total_records))
-    INTO 
+    INTO
         NAME column_name
         VALUE distinct_count
 )
+SELECT
+    column_name,
+    distinct_count,
+    total_records,
+    ROUND((distinct_count * 100.0) / total_records, 2) AS distinct_percentage
+FROM unpivoted_distincts
 ORDER BY
     distinct_count DESC,
-    distinct_percentage DESC;
+    column_name ASC;
 
--- Green Taxi
+-- 1.2 Green Taxi
 WITH distinct_counts AS (
-    SELECT 
+    SELECT
         COUNT(*) AS total_records,
         COUNT(DISTINCT COLUMNS(*))
     FROM main.green_taxi_raw
+),
+unpivoted_distincts AS (
+    UNPIVOT distinct_counts
+    ON COLUMNS(* EXCLUDE (total_records))
+    INTO
+        NAME column_name
+        VALUE distinct_count
 )
-SELECT 
+SELECT
     column_name,
     distinct_count,
     total_records,
     ROUND((distinct_count * 100.0) / total_records, 2) AS distinct_percentage
-FROM (
-    UNPIVOT distinct_counts
-    ON COLUMNS(* EXCLUDE (total_records))
-    INTO 
-        NAME column_name
-        VALUE distinct_count
-)
+FROM unpivoted_distincts
 ORDER BY
     distinct_count DESC,
-    distinct_percentage DESC;
+    column_name ASC;
 
--- For-Hire Vehicle (FHV)
+-- 1.3 For-Hire Vehicle (FHV)
 WITH distinct_counts AS (
-    SELECT 
+    SELECT
         COUNT(*) AS total_records,
         COUNT(DISTINCT COLUMNS(*))
     FROM main.for_hire_vehicle_raw
+),
+unpivoted_distincts AS (
+    UNPIVOT distinct_counts
+    ON COLUMNS(* EXCLUDE (total_records))
+    INTO
+        NAME column_name
+        VALUE distinct_count
 )
-SELECT 
+SELECT
     column_name,
     distinct_count,
     total_records,
     ROUND((distinct_count * 100.0) / total_records, 2) AS distinct_percentage
-FROM (
-    UNPIVOT distinct_counts
-    ON COLUMNS(* EXCLUDE (total_records))
-    INTO 
-        NAME column_name
-        VALUE distinct_count
-)
+FROM unpivoted_distincts
 ORDER BY
     distinct_count DESC,
-    distinct_percentage DESC;
+    column_name ASC;
 
--- High-Volume For-Hire Vehicle (HVFHV)
+-- 1.4 High-Volume For-Hire Vehicle (HVFHV)
 WITH distinct_counts AS (
-    SELECT 
+    SELECT
         COUNT(*) AS total_records,
         COUNT(DISTINCT COLUMNS(*))
     FROM main.high_volume_for_hire_vehicle_raw
+),
+unpivoted_distincts AS (
+    UNPIVOT distinct_counts
+    ON COLUMNS(* EXCLUDE (total_records))
+    INTO
+        NAME column_name
+        VALUE distinct_count
 )
-SELECT 
+SELECT
     column_name,
     distinct_count,
     total_records,
     ROUND((distinct_count * 100.0) / total_records, 2) AS distinct_percentage
-FROM (
-    UNPIVOT distinct_counts
-    ON COLUMNS(* EXCLUDE (total_records))
-    INTO 
-        NAME column_name
-        VALUE distinct_count
-)
+FROM unpivoted_distincts
 ORDER BY
     distinct_count DESC,
-    distinct_percentage DESC;
-
--- =========================================================
--- RUNTIME ENVIRONMENT CLEANUP
--- =========================================================
-
-.echo off
-.timer off
-.bail off
+    column_name ASC;

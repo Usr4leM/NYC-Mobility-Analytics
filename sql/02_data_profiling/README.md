@@ -2,163 +2,72 @@
 
 ## Overview
 
-The Data Profiling phase examines the structure, completeness,
-uniqueness, and statistical characteristics of the raw NYC TLC mobility
-datasets. It establishes an initial understanding of the data before
-applying data quality rules, cleaning operations, or transformations.
+This phase examines the volume, schema structure, completeness, cardinality, and statistical distributions of the raw NYC TLC mobility datasets in **DuckDB**.
 
-This phase is implemented entirely in SQL using DuckDB and operates on
-the raw views created during **Phase 01 --- Data Ingestion**.
+Operating directly on the logical views created in **Phase 01 - Data Ingestion**, this stage establishes an empirical baseline across **26,258,514 raw records** before defining validation rules or filtering criteria.
 
-The profiling process is organized into five steps:
+---
 
-## 1. Dataset Overview
+## Scope & Raw Dataset Baseline
 
-**Script:** `01_dataset_overview.sql`
+| Service Category | Raw View | Raw Records | Share of Total | Columns |
+| :--- | :--- | :---: | :---: | :---: |
+| **High-Volume For-Hire Vehicle (HVFHV)** | `main.high_volume_for_hire_vehicle_raw` | 20,493,480 | 78.05% | 25 |
+| **Yellow Taxi** | `main.yellow_taxi_raw` | 3,336,716 | 12.71% | 21 |
+| **For-Hire Vehicle (FHV)** | `main.for_hire_vehicle_raw` | 2,387,631 | 9.09% | 7 |
+| **Green Taxi** | `main.green_taxi_raw` | 40,687 | 0.15% | 22 |
+| **TOTAL** | — | **26,258,514** | **100.00%** | — |
 
-Provides a high-level overview of the datasets by measuring the total
-number of records in each raw view.
+---
 
-**Main objective:** - Determine the size of each dataset. - Establish a
-baseline record count for subsequent profiling and validation.
+## Scripts
 
-## 2. Schema Exploration
+### `01_dataset_overview.sql`
+Computes total row counts and relative volume shares (`pct_of_total`) across all four raw views.
+* **Execution:** `./run.sh sql/02_data_profiling/01_dataset_overview.sql`
 
-**Script:** `02_schema_exploration.sql`
+### `02_schema_exploration.sql`
+Lists registered metadata objects from `information_schema.tables` and inspects column names, data types, and their schema order via `DESCRIBE`.
+* **Execution:** `./run.sh sql/02_data_profiling/02_schema_exploration.sql`
 
-Examines the database objects and the structure of each raw dataset.
+### `03_null_analysis.sql`
+Dynamically calculates NULL counts and percentages for every column across all datasets using `COLUMNS(*) IS NULL` and `UNPIVOT`.
+* **Execution:** `./run.sh sql/02_data_profiling/03_null_analysis.sql`
 
-**Main objective:** - Identify the available tables and views. - Inspect
-column names and data types. - Understand schema differences across
-datasets. - Establish the structural context required for further
-analysis.
+### `04_distinct_values.sql`
+Measures attribute cardinality using `COUNT(DISTINCT COLUMNS(*))`, calculating distinct-value counts and ratios relative to total records to guide downstream distribution grouping. SQL NULL values are excluded from distinct counts.
+* **Execution:** `./run.sh sql/02_data_profiling/04_distinct_values.sql`
 
-## 3. NULL Analysis
+### `05_data_distribution.sql`
+Generates three complementary statistical profiles in single-pass queries:
+* **Frequency Distribution:** Top-10 value rankings with explicit SQL `NULL` preservation and `'Other (Long Tail)'` aggregation.
+* **Numerical Distribution:** Min, max, mean, median, sample standard deviation, quartiles/percentiles (`P25`, `P75`, `P90`, `P95`), plus zero and negative counts.
+* **Temporal Distribution:** Coverage boundaries (`min`, `P01`, `median`, `P99`, `max`) alongside daily and hourly activity counts via `GROUPING SETS`.
+* **Execution:** `./run.sh sql/02_data_profiling/05_data_distribution.sql`
 
-**Script:** `03_null_analysis.sql`
+---
 
-Measures missing values across every column in each dataset.
+## Execution Results & Key Findings
 
-**Main objective:** - Count NULL and non-NULL values per column. -
-Calculate the NULL percentage relative to the total number of records. -
-Identify columns with substantial missingness or entirely NULL values.
+All five profiling scripts executed cleanly against the 26.26M raw records (cumulative runtime **~28.5s**, dominated by full-table statistical and temporal scans in `05_data_distribution.sql`, which took **~25.3s**):
 
-NULL values are measured and documented at this stage; their treatment
-is deferred to the Data Quality and Data Cleaning phases.
+* **Volume Dominance (`01_dataset_overview.sql` — `0.007s`):** HVFHV accounts for **78.05%** of all records (`20.49M`), followed by Yellow Taxi (`12.71%`), FHV (`9.09%`), and Green Taxi (`0.15%`).
+* **Structural & Legacy NULLs (`03_null_analysis.sql` — `0.65s` total):**
+  * `ehail_fee` (Green Taxi) and `SR_Flag` (FHV) are **100.00% NULL**.
+  * `PUlocationID` is missing in **77.43%** of FHV records (`1,848,642` rows) and `DOlocationID` in **17.23%**.
+  * Optional/conditional fields show structured missingness: `request_source` (`72.40%` Yellow, `84.49%` Green), `originating_base_num` (`27.66%` HVFHV), and `passenger_count` / `RatecodeID` (`27.61%` Yellow, `15.52%` Green).
+* **Temporal Anomalies Detected (`05_data_distribution.sql`):**
+  * The P01–P99 timestamp ranges fall within **August 1–31, 2026**, while extreme timestamps appear outside the expected period.
+  * Yellow Taxi contains minimum pickup and dropoff timestamps in January 2009.
+  * Green Taxi contains a minimum pickup timestamp of `2008-12-31` and a minimum dropoff timestamp in January 2009.
+  * FHV contains an extreme dropoff timestamp of `2206-08-09`.
+* **Numerical Dispersion & Edge Cases:**
+  * Negative monetary values exist in Yellow Taxi (`14,493` negative `total_amount` records), HVFHV (`1,142` negative `base_passenger_fare`), and Green Taxi (`159` negative `total_amount`).
+  * Extreme distance outliers appear in Yellow Taxi (`max = 223,198.74 mi`, `median = 1.99 mi`) and Green Taxi (`max = 120,076.43 mi`, `median = 2.17 mi`).
 
-## 4. Distinct Values
+---
 
-**Script:** `04_distinct_values.sql`
+## Notes
 
-Measures the number of distinct non-NULL values in each column.
-
-**Main objective:** - Calculate distinct-value counts and their
-proportion relative to the total number of records. - Understand the
-cardinality of each attribute. - Support the selection of appropriate
-techniques for the subsequent distribution analysis.
-
-Distinct counts are used as a profiling measure, not as a substitute for
-frequency distributions.
-
-## 5. Data Distribution
-
-**Script:** `05_data_distribution.sql`
-
-Examines how values are distributed across categorical, numerical, and
-temporal attributes. The analysis is divided into five complementary
-views:
-
-### Frequency Distribution
-
--   Ranks the most frequent values for selected categorical, discrete,
-    and low-cardinality attributes.
--   Preserves SQL NULL values explicitly.
--   Groups less frequent values into an `Other (Long Tail)` category.
--   Calculates percentages after aggregating the long tail.
-
-### Numerical Distribution
-
--   Calculates descriptive statistics, including minimum, maximum, mean,
-    median, and sample standard deviation.
--   Measures the 25th, 75th, 90th, and 95th percentiles.
--   Counts zero and negative values as potential data quality
-    indicators.
-
-### Temporal Coverage
-
--   Examines timestamp completeness and temporal boundaries.
--   Calculates minimum, 1st percentile, median, 99th percentile, and
-    maximum timestamps.
-
-### Daily Distribution
-
--   Aggregates timestamp records by calendar date.
--   Describes daily record volumes and identifies dates represented in
-    each temporal attribute.
-
-### Hourly Distribution
-
--   Extracts the hour of day from each valid timestamp.
--   Aggregates records into hourly groups to examine time-of-day
-    patterns.
-
-## Project Structure
-
-``` text
-02_data_profiling/
-├── 00_run_data_profiling.sql
-├── 01_dataset_overview.sql
-├── 02_schema_exploration.sql
-├── 03_null_analysis.sql
-├── 04_distinct_values.sql
-└── 05_data_distribution.sql
-```
-
-## Execution
-
-The Data Profiling phase can be executed in two ways.
-
-### Full Phase Execution
-
-Run the master script from the project root using the DuckDB CLI:
-
-``` sql
-.read sql/02_data_profiling/00_run_data_profiling.sql
-```
-
-The master script executes all five profiling scripts sequentially:
-
-1.  `01_dataset_overview.sql`
-2.  `02_schema_exploration.sql`
-3.  `03_null_analysis.sql`
-4.  `04_distinct_values.sql`
-5.  `05_data_distribution.sql`
-
-### Individual Script Execution
-
-Each profiling script can also be executed independently when a specific
-analysis needs to be performed:
-
-``` sql
-.read sql/02_data_profiling/01_dataset_overview.sql
-.read sql/02_data_profiling/02_schema_exploration.sql
-.read sql/02_data_profiling/03_null_analysis.sql
-.read sql/02_data_profiling/04_distinct_values.sql
-.read sql/02_data_profiling/05_data_distribution.sql
-```
-
-## Outcome
-
-At the end of this phase, the project has an initial, structured
-understanding of:
-
--   Dataset sizes and schemas.
--   Missing-value patterns.
--   Column cardinality.
--   Categorical and numerical value distributions.
--   Temporal coverage and activity patterns.
-
-The findings provide the foundation for **Phase 03 --- Data Quality**,
-where potential issues identified during profiling will be investigated
-against explicit validation rules. Unusual values are not automatically
-classified as errors; their validity must be assessed in context.
+* **Non-Destructive Profiling:** All anomalies, NULLs, and outliers are documented objectively without modifying raw views; validity assessment is deferred to **Phase 03 - Data Quality**.
+* **Consistent Execution:** All commands use `./run.sh` rather than interactive `.read` calls to guarantee reproducible logging.
