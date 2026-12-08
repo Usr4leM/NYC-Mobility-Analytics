@@ -1,4 +1,4 @@
 * text=auto eol=lf
 *.sh text eol=lf
-*.sql text eol=lf linguist-language=SQL linguist-detectable=true
+*.sql text eol=lf linguist-detectable=true
 *.md text eol=lf
